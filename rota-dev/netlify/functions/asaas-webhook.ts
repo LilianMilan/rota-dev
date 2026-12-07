@@ -1,6 +1,6 @@
 import type { Handler } from "@netlify/functions";
 import { timingSafeEqual } from "node:crypto";
-import { supabaseAdmin } from "./_supabase.js";
+import { grantLifetime } from "./_grant-pro.js";
 import { isPixPaid, type AsaasPayment } from "./_asaas.js";
 
 const json = (statusCode: number, body: unknown) => ({
@@ -32,21 +32,17 @@ export const handler: Handler = async (event) => {
   const { event: type, payment } = JSON.parse(body || "{}") as { event?: string; payment?: AsaasPayment };
 
   if (type === "PAYMENT_RECEIVED" && payment && isPixPaid(payment) && payment.externalReference) {
-    const { data, error } = await supabaseAdmin
-      .from("users")
-      .update({ is_pro: true, plan_type: "lifetime" })
-      .eq("clerk_id", payment.externalReference)
-      .select("id");
-    // Erro no banco → 500 pro Asaas reenviar depois.
-    if (error) {
-      console.error("[asaas-webhook] erro no banco:", error.message, payment.id);
-      return json(500, { error: error.message });
-    }
-    // Nenhum usuário com esse clerk_id → 500 pro Asaas reenviar e o pagamento
-    // não ficar sem dono (ex.: cadastro não foi salvo no banco).
-    if (!data || data.length === 0) {
-      console.error("[asaas-webhook] usuário não encontrado:", payment.externalReference, payment.id);
-      return json(500, { error: "Usuário não encontrado para este pagamento." });
+    try {
+      const granted = await grantLifetime(payment.externalReference);
+      // Sem usuário pra liberar: reenviar não resolve e travaria a fila dos
+      // outros clientes. Confirma e deixa no log pra resolver manualmente.
+      if (!granted) {
+        console.error("[asaas-webhook] PAGAMENTO SEM USUÁRIO, resolver manualmente:", payment.externalReference, payment.id);
+      }
+    } catch (err) {
+      // Falha temporária → 500 pro Asaas reenviar depois.
+      console.error("[asaas-webhook] erro ao liberar o Pro:", err instanceof Error ? err.message : err, payment.id);
+      return json(500, { error: "Erro ao processar o pagamento." });
     }
   }
 

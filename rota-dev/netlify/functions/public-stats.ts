@@ -10,7 +10,7 @@ export const handler: Handler = async () => {
     .select("*", { count: "exact", head: true });
 
   if (error || count === null) {
-    return { statusCode: 500, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ error: "indisponível" }) };
+    return { statusCode: 500, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: JSON.stringify({ error: "indisponível" }) };
   }
 
   return {

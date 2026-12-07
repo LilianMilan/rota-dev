@@ -1,5 +1,5 @@
 import type { Handler } from "@netlify/functions";
-import { supabaseAdmin } from "./_supabase.js";
+import { grantLifetime } from "./_grant-pro.js";
 import { asaas, isPixPaid, type AsaasPayment } from "./_asaas.js";
 import { getClerkId, unauthorized } from "./_auth.js";
 
@@ -23,11 +23,10 @@ export const handler: Handler = async (event) => {
     if (payment.externalReference !== clerkId) return json(404, { error: "Pagamento não encontrado." });
 
     const paid = isPixPaid(payment);
-    if (paid) {
-      await supabaseAdmin
-        .from("users")
-        .update({ is_pro: true, plan_type: "lifetime" })
-        .eq("clerk_id", clerkId);
+    // Só responde "pago" se o Pro foi mesmo liberado.
+    if (paid && !(await grantLifetime(clerkId))) {
+      console.error("[pix-status] pagamento sem usuário:", clerkId, payment.id);
+      return json(500, { error: "Pagamento recebido, mas não foi possível liberar o acesso. Fale com o suporte." });
     }
 
     return json(200, { paid, status: payment.status });
